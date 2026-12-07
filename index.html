@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>凭证转PDF</title>
+<meta name="theme-color" content="#0e5e57">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="凭证转PDF">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#eef2f1;--card:#fff;--ink:#12302c;--sub:#5b706c;--line:#d6dfdc;--pri:#0e5e57;--pri2:#e3f0ee;--red:#c21f32;--warn:#b25e00;--warnbg:#fff4e2;--ok:#1d7a3a;--r:14px}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:10px;min-height:40px;padding:0 14px}
+button:disabled{opacity:.45;cursor:default}
+button.pri{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:600}
+button.ghost{background:transparent}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #7cc4ba;outline-offset:1px}
+input,select{border:1px solid var(--line);border-radius:10px;min-height:42px;padding:0 10px;background:#fff;font-size:16px;width:100%}
+.hide{display:none!important}
+header{position:sticky;top:0;z-index:20;background:var(--pri);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));display:flex;align-items:center;gap:10px}
+header h1{font-size:18px;margin:0;font-weight:700;flex:1;letter-spacing:.5px}
+.pill{font-size:12px;padding:3px 10px;border-radius:99px;background:rgba(255,255,255,.16);white-space:nowrap}
+.pill.ok{background:#d9f2e1;color:#0f5a2a}.pill.bad{background:#ffe2e2;color:#8a1020}
+#bar{height:3px;background:rgba(255,255,255,.2);position:absolute;left:0;right:0;bottom:0}#bar i{display:block;height:100%;width:0;background:#9fe0d6;transition:width .2s}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:14px max(14px,env(safe-area-inset-left)) 120px}
+@media(min-width:900px){main{grid-template-columns:400px minmax(0,1fr);align-items:start;padding-bottom:30px}#viewer{position:sticky;top:70px;display:flex!important;height:calc(100vh - 175px);min-height:420px}#closeViewer{display:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><h1>医疗凭证转PDF</h1><span id="net" class="pill">识别组件准备中…</span><div id="bar"><i></i></div></header>
+
+<style>
+.panel{background:var(--card);border-radius:var(--r);border:1px solid var(--line)}
+.drop{border:2px dashed #a9c6c1;border-radius:var(--r);padding:22px 16px;text-align:center;color:var(--sub);background:#f8fbfa}
+.drop.over{background:var(--pri2);border-color:var(--pri)}
+.drop strong{display:block;color:var(--ink);font-size:17px;margin-bottom:4px}
+#list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.it{display:grid;grid-template-columns:30px 72px minmax(0,1fr);gap:10px;align-items:center;padding:8px 10px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.it.sel{border-color:var(--pri);box-shadow:0 0 0 2px var(--pri2)}
+.it.drag{opacity:.4}.it.dropto{border-top:3px solid var(--pri)}
+.no{font-weight:700;font-size:18px;text-align:center;color:var(--pri)}
+.th{width:72px;height:72px;border-radius:8px;background:#e8eeec center/contain no-repeat;border:1px solid var(--line)}
+.meta{display:grid;gap:4px}
+.st{font-size:13px;color:var(--sub);overflow-wrap:anywhere}
+.st b{font-weight:600;color:var(--ink)}
+.st .w{color:var(--warn);font-weight:600}.st .e{color:var(--red);font-weight:600}.st .g{color:var(--ok)}
+.ops{display:flex;flex-wrap:wrap;gap:6px}
+.ops button{min-height:34px;padding:0 9px;font-size:13px;border-radius:8px}
+.empty{color:var(--sub);text-align:center;padding:12px 0 4px;font-size:14px}
+.side{display:grid;gap:12px}
+</style>
+<main>
+<section class="side">
+  <label class="drop" id="drop">
+    <strong>添加凭证照片</strong>
+    <span>点这里从相册/文件选择（可多选），电脑上也可直接拖进来。按选择顺序排列。</span>
+    <input id="file" type="file" accept="image/*,.heic,.heif,.jpg,.jpeg,.png,.bmp" multiple class="hide">
+  </label>
+  <ol id="list"></ol>
+  <div class="empty" id="empty">还没有图片</div>
+
+  <style>
+  .set{padding:14px;display:grid;gap:12px}
+  .set h2{font-size:16px;margin:0}
+  .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+  .fld{display:grid;gap:4px}.fld>span{font-size:13px;color:var(--sub)}
+  .hint{font-size:13px;color:var(--sub)}.hint.w{color:var(--warn)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{min-height:32px;font-size:13px;padding:0 10px;border-radius:99px}
+  .fname{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:600}
+  .chk{display:flex;align-items:center;gap:8px;font-size:14px}.chk input{width:20px;height:20px;min-height:0}
+  </style>
+  <div class="panel set" id="settings">
+    <h2>文件名与大小</h2>
+    <div class="row2">
+      <label class="fld"><span>患者姓名</span><input id="pname" placeholder="自动识别，可修改" autocomplete="off"></label>
+      <label class="fld"><span>就诊日期</span><input id="pdate" type="date"></label>
+    </div>
+    <div class="hint" id="nameHint">处理第1张图片后自动识别姓名和日期</div>
+    <div class="chips" id="dateChips"></div>
+    <label class="fld"><span>PDF 文件名（只用字母、数字、下划线）</span><input id="fname" class="fname" autocomplete="off" spellcheck="false"></label>
+    <div class="row2">
+      <label class="fld"><span>大小上限</span>
+        <select id="limitSel"><option value="300">300 KB</option><option value="500">500 KB</option><option value="650" selected>650 KB</option><option value="700">700 KB</option><option value="1000">1 MB</option><option value="custom">自定义…</option></select></label>
+      <label class="fld hide" id="customWrap"><span>自定义（KB，1KB=1000字节）</span><input id="limitCustom" type="number" inputmode="numeric" min="50" step="10" value="650"></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="optEnh" checked>适度提亮、锐化（不改文字和红章颜色）</label>
+    <label class="chk"><input type="checkbox" id="optCheck" checked>生成前再检查一遍文字方向</label>
+    <div class="ops"><button id="btnReread">重新识别姓名日期</button><button id="btnClear">清空列表</button></div>
+  </div>
+</section>
+
+<style>
+#viewer{display:none;flex-direction:column;gap:10px;padding:12px;min-height:60vh}
+@media(max-width:899px){#viewer.open{display:flex;position:fixed;inset:0;z-index:40;border-radius:0;border:0;padding:calc(env(safe-area-inset-top) + 8px) 10px calc(env(safe-area-inset-bottom) + 10px)}}
+.vt{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.vt .sp{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:36px}.seg button.on{background:var(--pri);color:#fff}
+#stage{flex:1;min-height:300px;overflow:auto;background:#2b3533;border-radius:10px;position:relative;touch-action:pan-x pan-y}
+#stage img{display:block;margin:auto;max-width:none;background:#fff}
+#cropCv{display:block;touch-action:none;margin:auto}
+.vinfo{font-size:13px;color:var(--sub);min-height:20px}
+.vt button{min-height:36px;padding:0 10px;font-size:14px}
+</style>
+<section class="panel" id="viewer">
+  <div class="vt">
+    <button id="closeViewer" class="ghost">‹ 返回</button>
+    <strong id="vTitle">预览</strong><span class="sp"></span>
+    <div class="seg"><button id="vOrig">原图</button><button id="vProc" class="on">处理后</button></div>
+  </div>
+  <div class="vt" id="vTools">
+    <button id="rL">↺ 左转</button><button id="rR">↻ 右转</button><button id="r180">⟲ 180°</button>
+    <button id="cropBtn">✂ 手动裁剪</button><button id="resetBtn">恢复原图</button>
+    <span class="sp"></span><button id="zOut">－</button><button id="zFit">适应</button><button id="zIn">＋</button>
+  </div>
+  <div class="vt hide" id="cTools">
+    <span class="hint">拖动四个角点对准纸张边缘</span><span class="sp"></span>
+    <button id="cAuto">自动识别</button><button id="cFull">整张图</button><button id="cCancel">取消</button><button id="cApply" class="pri">应用裁剪</button>
+  </div>
+  <div id="stage"><img id="vImg" alt=""><canvas id="cropCv" class="hide"></canvas></div>
+  <div class="vinfo" id="vInfo"></div>
+</section>
+</main>
+
+<style>
+#actions{position:fixed;left:0;right:0;bottom:0;z-index:30;background:rgba(255,255,255,.96);border-top:1px solid var(--line);padding:10px max(12px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 10px) max(12px,env(safe-area-inset-left));display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#actions button{min-height:48px;font-size:16px}
+#prog{grid-column:1/-1;font-size:13px;color:var(--sub);text-align:center;min-height:0}
+@media(min-width:900px){#actions{position:sticky;grid-template-columns:repeat(3,220px);justify-content:end}#prog{text-align:right}}
+.modal{position:fixed;inset:0;z-index:60;background:rgba(10,25,22,.45);display:flex;align-items:flex-end;justify-content:center;padding:0}
+.sheet{background:#fff;width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:20px 18px calc(env(safe-area-inset-bottom) + 18px);display:grid;gap:12px;max-height:90vh;overflow:auto}
+@media(min-width:600px){.modal{align-items:center}.sheet{border-radius:18px}}
+.sheet h3{margin:0;font-size:18px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:15px}.kv dt{color:var(--sub)}.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.sheet .btns{display:grid;gap:8px}.sheet .btns button{min-height:48px}
+.warnbox{background:var(--warnbg);color:#6b3a00;border-radius:10px;padding:10px 12px;font-size:14px}
+</style>
+<div id="actions">
+  <button id="btnAdd">＋ 添加图片</button>
+  <button id="btnRun">一键智能处理</button>
+  <button id="btnPdf" class="pri">生成PDF</button>
+  <div id="prog"></div>
+</div>
+<div class="modal hide" id="modal"><div class="sheet" id="sheet"></div></div>
+
+<script src="core.js"></script>
+<script src="ocr.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
