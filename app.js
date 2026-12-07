@@ -101,20 +101,31 @@
     render(); if (it.id === selId) showView();
   }
 
-  async function readFields(it, flat) {
+  async function readFields(it, flat, fillOnly) {
     if (!OCR.ready()) { $('nameHint').textContent = '识别组件未就绪，请手动填写姓名和日期'; return; }
     let own = false;
     if (!flat) { flat = await decode(it.flat); own = true; }
     const [w, h] = finalDims(it), k = Math.min(1, 2000 / Math.max(w, h));
     const up = drawRot(flat, it.rot, Math.round(w * k), Math.round(h * k)); if (own) close(flat);
-    setProg('正在识别第1页的姓名和日期…');
+    const pageNo = items.indexOf(it) + 1;
+    setProg(`正在识别第${pageNo}页的姓名和日期…`);
     const lines = await OCR.readAll(up); free(up);
     const f = Core.parseFields(lines);
-    S.cands = f.dateCandidates;
-    if (f.name) { $('pname').value = f.name; }
-    if (f.date) $('pdate').value = f.date.y + '-' + String(f.date.m).padStart(2, '0') + '-' + String(f.date.d).padStart(2, '0');
-    S.nameHint = f.nameHint; S.dateHint = f.dateHint;
+    const src = pageNo > 1 ? `（第${pageNo}页）` : '';
+    if (!fillOnly || !$('pname').value.trim()) { if (f.name) { $('pname').value = f.name; S.nameHint = f.nameHint + src; } else if (!fillOnly) S.nameHint = f.nameHint; }
+    if (!fillOnly || !$('pdate').value) {
+      if (f.date) { $('pdate').value = f.date.y + '-' + String(f.date.m).padStart(2, '0') + '-' + String(f.date.d).padStart(2, '0'); S.dateHint = f.dateHint + src; S.cands = f.dateCandidates; }
+      else if (!fillOnly) { S.dateHint = f.dateHint; S.cands = f.dateCandidates; }
+    }
     onNameDate();
+    return f;
+  }
+  // 第1页没认出姓名或日期时，往后最多再找4页
+  async function fillFromOtherPages() {
+    for (let i = 1; i < Math.min(items.length, 5); i++) {
+      if ($('pname').value.trim() && $('pdate').value) break;
+      if (items[i].state === 'done') await readFields(items[i], null, true);
+    }
   }
 
   function onNameDate() {
@@ -146,6 +157,7 @@
         setProg(`正在处理 ${i + 1}/${items.length}：裁边、校正、识别方向…`); setBar((i) / items.length);
         await processItem(items[i], { readFields: i === 0 });
       }
+      if (OCR.ready()) await fillFromOtherPages();
       const low = items.filter(x => x.rotLow).length, err = items.filter(x => x.state === 'err').length;
       setProg(`处理完成${low ? `，${low} 页方向需要人工确认（标“请检查”）` : ''}${err ? `，${err} 页出错` : ''}。请逐页查看后生成PDF`);
     } finally { busy = false; setBar(null); lock(); }
@@ -238,7 +250,7 @@
       onNameDate(); render(); showView(); setProg('');
     });
   };
-  $('btnReread').onclick = async () => { if (busy || !items[0] || !items[0].flat) return; busy = true; lock(); try { await readFields(items[0]); setProg('已重新识别'); } finally { busy = false; lock(); } };
+  $('btnReread').onclick = async () => { if (busy || !items[0] || !items[0].flat) return; busy = true; lock(); try { fnameTouched = false; await readFields(items[0]); await fillFromOtherPages(); setProg('已重新识别'); } finally { busy = false; lock(); } };
 
   /* ---------- 设置 ---------- */
   $('pname').addEventListener('input', onNameDate);
