@@ -235,18 +235,20 @@
     const sc2 = [img.w / w, img.h / h];
     const tries = [];
     // 两种“纸张度”特征：亮且不饱和；纯亮度
+    // 纸张特征：①亮且不饱和 ②亮度 ③“不发黄/不带色”（白纸放在浅色、米色台面上时靠这个区分）
     const feats = [
-      (r, g, b) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b); return mx - 1.3 * (mx - mn); },
-      (r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b,
+      [(r, g, b) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b); return mx - 1.3 * (mx - mn); }, 2],
+      [(r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b, 2],
+      [(r, g, b) => { const mx = Math.max(r, g, b) + 1, mn = Math.min(r, g, b); const yel = ((r + g) / 2 - b) / mx * 255, sat = (mx - 1 - mn) / mx * 255; return 255 - Math.max(0, Math.min(255, yel * 3 + sat)); }, 3],
     ];
     for (let fi = 0; fi < feats.length; fi++) {
-      const raw = new Float32Array(N);
-      for (let i = 0, p = 0; i < N; i++, p += 4) raw[i] = feats[fi](d[p], d[p + 1], d[p + 2]);
-      const bl = boxBlur(raw, w, h, 2);
+      const raw = new Float32Array(N), fn = feats[fi][0];
+      for (let i = 0, p = 0; i < N; i++, p += 4) raw[i] = fn(d[p], d[p + 1], d[p + 2]);
+      const bl = boxBlur(raw, w, h, feats[fi][1]);
       const hist = new Float64Array(256);
       for (let i = 0; i < N; i++) hist[Math.max(0, Math.min(255, bl[i] | 0))]++;
       const { th, sep } = otsu(hist, N);
-      if (sep < 0.45) { tries.push({ note: '前景背景对比不足' }); continue; }
+      if (sep < (fi === 2 ? 0.35 : 0.45)) { tries.push({ note: '前景背景对比不足' }); continue; }
       let mask = new Uint8Array(N);
       for (let i = 0; i < N; i++) mask[i] = bl[i] > th ? 1 : 0;
       mask = morph(morph(mask, w, h, 2, true), w, h, 2, false);  // 开运算去噪
@@ -287,7 +289,8 @@
       for (const c of cands) {
         const q = orderQuad(c.q);
         const { iou, qa } = quadIoU(q, comp, w, h, area);
-        c.q = q; c.iou = iou; c.qa = qa; c.ang = angleOK(q);
+        const inter = (qa + area) * iou / (1 + iou); // 由 IoU 反推交集
+        c.q = q; c.iou = iou; c.qa = qa; c.cover = inter / area; c.ang = angleOK(q);
       }
       tries.push({ fi, frac, touch, cands, hullArea: polyArea(hull), area });
     }
@@ -301,7 +304,8 @@
       if (solidity < 0.80) { note = '纸张轮廓不规则，保留整图'; continue; }
       for (const c of t.cands) {
         // 内接四边形贴合度高用四角；否则用外接矩形（宁可多留不裁内容）
-        const ok = c.ang && (c.kind === '四角' ? c.iou > 0.90 : c.iou > 0.80);
+        // 四角：必须贴合且几乎不漏纸（纸被画面边缘截断时通常不满足，改用外接矩形，宁可多留背景）
+        const ok = c.ang && (c.kind === '四角' ? (c.iou > 0.93 && c.cover > 0.985) : (c.iou > 0.78 && c.cover > 0.995));
         if (!ok) continue;
         const score = c.iou + (c.kind === '四角' ? 0.02 : 0) + (t.fi === 0 ? 0.01 : 0);
         if (!pick || score > pick.score) pick = { score, q: c.q, kind: c.kind, iou: c.iou };
