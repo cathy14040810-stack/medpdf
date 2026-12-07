@@ -173,7 +173,7 @@
   }
   function stText(it) {
     const s = [];
-    if (it.state === 'new') s.push('待处理');
+    if (it.state === 'new') s.push('待处理' + (it.rotManual ? `（已手动旋转${it.rot}°，处理时保留）` : ''));
     if (it.state === 'work') s.push('<b>处理中…</b>');
     if (it.state === 'err') s.push('<span class="e">出错：' + esc(it.err) + '</span>');
     if (it.state === 'done') {
@@ -203,9 +203,15 @@
   function select(id) { selId = id; render(); showView(); if (window.innerWidth < 900) $('viewer').classList.add('open'); setTimeout(applyZoom, 50); }
 
   async function rotateItem(it, d) {
-    if (!it.flat) { it.rot = ((it.rot || 0) + d + 360) % 360; it.rotManual = true; render(); return; }
     it.rot = ((it.rot || 0) + d + 360) % 360; it.rotManual = true; it.flagged = false;
-    await makeThumb(it); render(); if (it.id === selId) showView();
+    try {
+      if (!it.flat) { // 还没处理：先用原图生成预览，这样转动马上能看到
+        const base = await getBase(it); const sq = it.quad; it.quad = null; it.enh = false;
+        const f = await buildFlat(it, base); it.quad = sq; free(f);
+      }
+      await makeThumb(it);
+    } catch (e) { console.error(e); setProg('旋转预览失败：' + (e.message || e)); }
+    render(); if (it.id === selId) showView();
   }
 
   $('list').addEventListener('click', async (e) => {
