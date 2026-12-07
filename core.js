@@ -512,7 +512,7 @@
   }
 
   /* ---------- 姓名、日期识别 ---------- */
-  const NAME_KEYS = ['患者姓名', '病人姓名', '就诊人姓名', '就诊人', '姓名', '患者', '病人', '病员'];
+  const NAME_KEYS = ['患者姓名', '病人姓名', '就诊人姓名', '就诊人', '姓名', '交款人', '缴款人', '付款人', '患者', '病人', '病员'];
   const NAME_STOP = ['性别', '性', '男', '女', '年龄', '岁', '科室', '科别', '门诊', '住院', '病历', '日期', '卡号', '民族', '身份', '职业', '单位', '电话', '地址', '诊断', '就诊', '费别', '医保', '编号', '床号', '号'];
   const DATE_KEYS = ['就诊日期', '就诊时间', '诊断证明日期', '诊断日期', '证明日期', '开具日期', '开具时间', '出具日期', '开单日期', '开立日期', '就医日期', '门诊日期', '日期', '时间'];
   const CJK = /[\u4e00-\u9fa5]/;
@@ -534,6 +534,10 @@
     while ((m = DATE_RE.exec(s))) {
       const y = +m[1], mo = +m[2], d = +m[3];
       if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) r.push({ y, m: mo, d, idx: m.index });
+    }
+    if (!r.length) { // 连写日期，如 20261207（前后不能紧挨其他数字）
+      const R8 = /(?<!\d)(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)/g;
+      while ((m = R8.exec(s))) r.push({ y: +m[1], m: +m[2], d: +m[3], idx: m.index });
     }
     return r;
   }
@@ -559,7 +563,10 @@
       for (const l of L) {
         const k = l.t.indexOf(key); if (k < 0) continue;
         if ((key === '患者' || key === '病人' || key === '病员') && /(患者|病人|病员)(签字|签名|须知|自述|主诉|来源|类型|编号|ID|号)/.test(l.t)) continue;
-        let after = l.t.slice(k + key.length).replace(/^[:：\-]+/, '');
+        const rawAfter = l.t.slice(k + key.length);
+        // “交款人统一社会信用代码”这类：非“姓名”类字段后面必须紧跟冒号
+        if (!/姓名$/.test(key) && /^[\u4e00-\u9fa5]/.test(rawAfter)) continue;
+        let after = rawAfter.replace(/^[:：\-]+/, '');
         let nm = cutName(after);
         let src = 'same';
         if (!nm && after.replace(/[^\u4e00-\u9fa5]/g, '').length === 0) {
